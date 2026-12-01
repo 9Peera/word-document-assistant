@@ -10,9 +10,10 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 import addonHandler
+from logHandler import log
 
 from . import ai, wordCom
-from .elements import Action, ElementType, Host, Item, Section
+from .elements import Action, ElementType, Host, Item, LazyItem, Section
 from .wordCom import COM_ERRORS, WordContext, cleanText, flatText, undoRecord
 
 addonHandler.initTranslation()
@@ -25,28 +26,6 @@ STYLE_NORMAL = -1
 STYLE_HEADING1 = -2
 WD_FIELD_EMPTY = -1
 WD_COLLAPSE_END = 0
-WD_STYLE_TYPE_PARAGRAPH = 1
-#: Built-in styles Heading 1 to Heading 9 (wdStyleHeading1 is -2, wdStyleHeading9 is -10).
-BUILTIN_HEADING_STYLES = tuple(range(STYLE_HEADING1, STYLE_HEADING1 - 9, -1))
-
-
-def _headingStyles(doc: Any) -> list[Any]:
-	"""Heading 1 to 9 plus the document's own paragraph styles that have an outline level."""
-	styles: list[Any] = list(BUILTIN_HEADING_STYLES)
-	try:
-		count = int(doc.Styles.Count)
-	except (*COM_ERRORS, AttributeError, TypeError, ValueError):
-		return styles
-	for index in range(1, count + 1):
-		try:
-			style = doc.Styles.Item(index)
-			if style.BuiltIn or style.Type != WD_STYLE_TYPE_PARAGRAPH:
-				continue
-			if int(style.ParagraphFormat.OutlineLevel) < WD_OUTLINE_BODY_TEXT:
-				styles.append(str(style.NameLocal))
-		except (*COM_ERRORS, AttributeError, TypeError, ValueError):
-			continue
-	return styles
 
 
 _ERROR_RESULT = re.compile(r"^\s*(error!|ข้อผิดพลาด!|ข้อผิดพลาด)", re.I)
@@ -83,10 +62,16 @@ def _okOrError(isError: bool) -> str:
 # Headings ---------------------------------------------------------------------------------
 
 
+class _SearchIgnored(Exception):
+	"""Word did not search by the outline level it was given."""
+
+
 class Headings(ElementType):
 	id = "headings"
 	vk = ord("O")
 	slow = True
+	background = True
+	prefetch = True
 
 	@property
 	def label(self) -> str:
@@ -109,61 +94,113 @@ class Headings(ElementType):
 			Section(_("Style")),
 		]
 
-	def collect(self, ctx, limit):
+	def collectData(self, ctx, limit):
+		"""Headings as (start, end, level, text), found with Word's own search.
+
+		Word's Find jumps straight to paragraphs with an outline level (heading styles, the document's
+		own heading styles and paragraphs given a level), so it stays fast in long documents. Each match
+		is a run of headings next to each other; their positions and text come from the match itself,
+		so no Word object is made per heading. Going heading by heading with GoTo, or asking every
+		paragraph or style for its level, made Word stop answering in long documents.
+		"""
 		doc = ctx.document
-		found: dict[int, Item] = {}
-		# Word's Find jumps straight to paragraphs in a heading style, which stays fast in long documents.
-		# Searching heading by heading with GoTo can take so long that Word stops answering.
 		budget = wordCom.budgetOf(ctx)
-		for style in _headingStyles(doc):
-			self._findStyle(doc, style, found, limit, budget)
-			if len(found) >= limit or budget.over():
-				break
-		if not found:
-			# Headings made with a paragraph outline level instead of a heading style.
+		found: dict[int, tuple[int, int, int, str]] = {}
+		try:
+			for level in range(1, WD_OUTLINE_BODY_TEXT):
+				self._findRuns(doc, found, limit, budget, level, outlineLevel=level)
+				if len(found) >= limit or budget.over():
+					break
+		except _SearchIgnored:
+			log.debugWarning("Word ignored the outline level search; using heading styles")
+			found.clear()
+		if not found and not budget.over():
+			# Word versions that cannot search by outline level: the built-in heading styles.
+			for level in range(1, WD_OUTLINE_BODY_TEXT):
+				self._findRuns(doc, found, limit, budget, level, style=STYLE_HEADING1 + 1 - level)
+				if len(found) >= limit or budget.over():
+					break
+		if not found and not budget.over():
 			self._collectWithGoTo(doc, found, limit, budget)
-		items = [found[start] for start in sorted(found)][:limit]
-		return items, len(items)
+		data = [found[start] for start in sorted(found)][:limit]
+		return data, len(data)
+
+	def itemsFromData(self, ctx, data) -> list[Item]:
+		return [
+			LazyItem(
+				ctx.document,
+				start,
+				end,
+				{"level": level, "text": text},
+				makeObj=lambda rangeObj: rangeObj.Paragraphs.Item(1),
+			)
+			for start, end, level, text in data
+		]
 
 	@staticmethod
-	def _add(found: dict[int, Item], paragraph: Any) -> None:
-		try:
-			rangeObj = paragraph.Range
-			start = int(rangeObj.Start)
-			if start in found:
+	def _addData(found: dict, start: int, end: int, level: int, text: str) -> None:
+		text = cleanText(text)
+		if text and start not in found:
+			found[start] = (start, end, level, text)
+
+	def _findRuns(self, doc: Any, found: dict, limit: int, budget: Any, level: int, **criteria: Any) -> None:
+		checked = "outlineLevel" not in criteria
+		for match in wordCom.findAll(doc.Content, budget=budget, live=True, **criteria):
+			if not checked:
+				# A Word that ignored the outline level would match any text: check the first match.
+				checked = True
+				try:
+					if int(match.Paragraphs.First.OutlineLevel) != level:
+						raise _SearchIgnored
+				except (*COM_ERRORS, ValueError, TypeError) as error:
+					raise _SearchIgnored from error
+			try:
+				start, end = int(match.Start), int(match.End)
+				text = str(match.Text or "")
+				if len(text) == end - start and "\x07" not in text:
+					# The text matches the positions: split the run into its paragraphs.
+					offset = 0
+					for part in text.split("\r"):
+						if offset >= len(text):
+							break
+						self._addData(found, start + offset, start + offset + len(part) + 1, level, part)
+						offset += len(part) + 1
+				else:
+					# Fields, hidden text or table cells shift positions: ask each paragraph.
+					for paragraph in wordCom.iterate(match.Paragraphs, budget):
+						rangeObj = paragraph.Range
+						self._addData(found, int(rangeObj.Start), int(rangeObj.End), level, rangeObj.Text)
+			except (*COM_ERRORS, ValueError, TypeError):
+				continue
+			if len(found) >= limit:
 				return
-			level = int(paragraph.OutlineLevel)
-			if level < WD_OUTLINE_BODY_TEXT and cleanText(rangeObj.Text):
-				found[start] = Item(obj=paragraph, navRange=rangeObj, start=start, cache={"level": level})
-		except (*COM_ERRORS, ValueError, TypeError, AttributeError):
-			pass
 
-	def _findStyle(self, doc: Any, style: Any, found: dict[int, Item], limit: int, budget: Any) -> None:
-		for match in wordCom.findAll(doc.Content, style=style, budget=budget):
-			# One match covers a run of paragraphs with the same style.
-			for paragraph in wordCom.iterate(match.Paragraphs, budget):
-				self._add(found, paragraph)
-				if len(found) >= limit:
-					return
-
-	def _collectWithGoTo(self, doc: Any, found: dict[int, Item], limit: int, budget: Any) -> None:
+	def _collectWithGoTo(self, doc: Any, found: dict, limit: int, budget: Any) -> None:
+		"""Slow fallback, within the time limit: GoTo from heading to heading."""
 		try:
-			self._add(found, doc.Content.Paragraphs.First)
 			docEnd = int(doc.Content.End)
 		except COM_ERRORS:
 			return
 		position = doc.Range(0, 0)
 		lastStart = -1
+		first = True
 		while len(found) < limit and not budget.over():
 			try:
-				foundRange = position.GoTo(WD_GOTO_HEADING, WD_GOTO_NEXT)
-				if foundRange is None or foundRange.Start <= lastStart:
-					return
-				lastStart = foundRange.Start
-				paragraph = foundRange.Paragraphs.Item(1)
-				self._add(found, paragraph)
-				end = int(paragraph.Range.End)
-			except COM_ERRORS:
+				if first:
+					paragraph = doc.Content.Paragraphs.First
+					first = False
+				else:
+					foundRange = position.GoTo(WD_GOTO_HEADING, WD_GOTO_NEXT)
+					if foundRange is None or foundRange.Start <= lastStart:
+						return
+					lastStart = foundRange.Start
+					paragraph = foundRange.Paragraphs.Item(1)
+				rangeObj = paragraph.Range
+				level = int(paragraph.OutlineLevel)
+				end = int(rangeObj.End)
+				if level < WD_OUTLINE_BODY_TEXT:
+					self._addData(found, int(rangeObj.Start), end, level, rangeObj.Text)
+			except (*COM_ERRORS, ValueError, TypeError):
 				return
 			if end >= docEnd - 1:
 				return
@@ -173,26 +210,33 @@ class Headings(ElementType):
 	def _level(item: Item) -> int:
 		return int(item.cache.get("level", 0))
 
+	@staticmethod
+	def _text(item: Item) -> str:
+		"""The heading text, read when the headings were collected."""
+		if "text" not in item.cache:
+			item.cache["text"] = cleanText(item.obj.Range.Text)
+		return item.cache["text"]
+
 	def summary(self, ctx, item):
 		# Translators: Spoken for a heading, for example "Level 2: Budget".
 		return _("Level {level}: {text}").format(
 			level=self._level(item),
-			text=flatText(item.obj.Range.Text, 150),
+			text=flatText(self._text(item), 150),
 		)
 
 	def row(self, ctx, item):
 		indent = "  " * (self._level(item) - 1)
-		return [str(self._level(item)), indent + flatText(item.obj.Range.Text, 150)]
+		return [str(self._level(item)), indent + flatText(self._text(item), 150)]
 
 	def sectionTexts(self, ctx, item):
 		try:
 			style = str(item.obj.Style.NameLocal)
 		except COM_ERRORS:
 			style = ""
-		return [str(self._level(item)), cleanText(item.obj.Range.Text), style]
+		return [str(self._level(item)), self._text(item), style]
 
 	def copyText(self, ctx, item):
-		return cleanText(item.obj.Range.Text)
+		return self._text(item)
 
 	def actions(self, ctx, item, anchor, host):
 		actions: list[Action] = []

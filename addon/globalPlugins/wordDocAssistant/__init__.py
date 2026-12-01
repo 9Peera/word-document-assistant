@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -45,6 +46,13 @@ addonHandler.initTranslation()
 
 #: Longest time spent counting a type while moving between types with the arrow keys.
 QUICK_COUNT_SECONDS = 1.5
+#: Time limit of a background collection: NVDA does not freeze meanwhile, so it can take longer.
+BACKGROUND_SECONDS = 30
+
+
+class ItemsPending(Exception):
+	"""The items of a type are being collected in the background; the command runs when they are ready."""
+
 
 # Virtual key codes. Navigation mode reads keys by virtual key, so it works the same
 # with the Thai (Kedmanee) and English keyboard layouts.
@@ -186,6 +194,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._partial: set[str] = set()
 		#: Spoken before the next message, for example that a search stopped early.
 		self._note: str | None = None
+		#: Changes whenever collected items stop being valid (mode left, document changed), so a
+		#: background collection that finishes later is ignored.
+		self._generation = 0
+		#: Types being collected in the background, with the generation they belong to.
+		self._running: dict[str, int] = {}
+		#: Types whose background collection failed; they are collected the normal way.
+		self._noBackground: set[str] = set()
+		#: The last command that had to wait for a background collection; run when it is ready.
+		self._pending: tuple | None = None
 		self._index: int | None = None
 		self._indexKind = ""
 		self._inclusive = True
@@ -308,8 +325,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		command = self._classify(gesture)
 		if command is None:
 			return
+		self._runCommand(command)
+
+	def _runCommand(self, command: tuple) -> None:
 		try:
 			self._run(command)
+			self._pending = None
+		except ItemsPending:
+			# Run again when the items are ready; only the latest waiting command counts.
+			self._pending = command
 		except COM_ERRORS:
 			log.debugWarning("Word command failed", exc_info=True)
 			self.modified()
@@ -330,16 +354,27 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except COM_ERRORS:
 			self.anchor = None
 		self._ensureFocusMode()
-		self._items.clear()
-		self._totals.clear()
-		self._partial.clear()
+		self._forget()
 		self._note = None
-		self._index = None
-		self._inclusive = True
 		self.active = True
 		sounds.play(sounds.ENTER)
 		# Translators: Reported when navigation mode starts; {kind} is the current element type.
 		ui.message(_("Navigation mode, {kind}").format(kind=self.kind.label))
+		# Start collecting what is often wanted first, such as headings, while the user listens.
+		for kind in registry.NAVIGATION_TYPES:
+			if kind.prefetch:
+				self._startBackground(kind)
+
+	def _forget(self) -> None:
+		"""Collected items are no longer valid: forget them and ignore collections still running."""
+		self._items.clear()
+		self._totals.clear()
+		self._partial.clear()
+		self._index = None
+		self._inclusive = True
+		self._generation += 1
+		self._running.clear()
+		self._pending = None
 
 	@staticmethod
 	def _ensureFocusMode() -> None:
@@ -361,9 +396,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				self.ctx.selection.Collapse(wordCom.WD_COLLAPSE_START)
 			except COM_ERRORS:
 				pass
-		self._items.clear()
-		self._totals.clear()
-		self._index = None
+		self._forget()
 		sounds.play(sounds.EXIT)
 		if message:
 			speech.cancelSpeech()
@@ -400,14 +433,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def getItems(self, kind: ElementType) -> list[Item]:
 		if kind.id not in self._items:
+			if self._startBackground(kind, announce=True):
+				raise ItemsPending(kind.id)
 			if kind.slow:
 				# Translators: Reported while a slow list, such as spelling errors, is collected.
 				ui.message(_("Collecting {kind}...").format(kind=kind.label))
 			self._collect(kind, conf("collectSeconds"))
-			if kind.id == "thaiWords" and getattr(kind, "sawThai", False):
-				wordListUpdates.announcePending()
-				wx.CallAfter(wordListUpdates.askOnce)
+			self._afterCollect(kind)
 		return self._items[kind.id]
+
+	@staticmethod
+	def _afterCollect(kind: ElementType) -> None:
+		if kind.id == "thaiWords" and getattr(kind, "sawThai", False):
+			wordListUpdates.announcePending()
+			wx.CallAfter(wordListUpdates.askOnce)
 
 	def _collect(self, kind: ElementType, seconds: float, keepPartial: bool = True) -> bool:
 		"""Collect the items of a type within a time limit. Returns False if the limit stopped it."""
@@ -433,6 +472,79 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._items[kind.id] = items
 		self._totals[kind.id] = total
 		return not budget.expired
+
+	def _startBackground(self, kind: ElementType, announce: bool = False) -> bool:
+		"""Collect a type in a background thread. False when it has to be collected the normal way.
+
+		NVDA keeps speaking and reading keys meanwhile; the waiting command runs when the items arrive.
+		"""
+		ctx = self.ctx
+		hwnd = getattr(ctx, "hwnd", 0)
+		if not kind.background or not hwnd or kind.id in self._noBackground or kind.id in self._items:
+			return False
+		if announce:
+			# Translators: Reported while a list, such as headings, is collected; {kind} is its name.
+			ui.message(_("Collecting {kind}...").format(kind=kind.label))
+		if self._running.get(kind.id) == self._generation:
+			return True
+		generation = self._generation
+		self._running[kind.id] = generation
+		limit = conf("maxItems")
+		seconds = max(conf("collectSeconds"), BACKGROUND_SECONDS)
+		started = time.monotonic()
+
+		def job(workerCtx: WordContext) -> tuple:
+			workerCtx.budget = wordCom.Budget(seconds)
+			data, total = kind.collectData(workerCtx, limit)
+			return data, total, workerCtx.budget.expired
+
+		def done(result: Any, error: BaseException | None) -> None:
+			self._backgroundDone(kind, generation, started, seconds, result, error)
+
+		wordCom.runInBackground(hwnd, job, done)
+		return True
+
+	def _backgroundDone(
+		self,
+		kind: ElementType,
+		generation: int,
+		started: float,
+		seconds: float,
+		result: Any,
+		error: BaseException | None,
+	) -> None:
+		if self._running.get(kind.id) == generation:
+			del self._running[kind.id]
+		if generation != self._generation or not self.active:
+			return
+		if error is not None:
+			log.debugWarning(f"Background collection of {kind.id} failed", exc_info=error)
+			# Collect it the normal way from now on.
+			self._noBackground.add(kind.id)
+		else:
+			data, total, expired = result
+			try:
+				items = kind.itemsFromData(self.ctx, data)
+			except COM_ERRORS:
+				log.debugWarning(f"Cannot use the collected {kind.id}", exc_info=True)
+				self._noBackground.add(kind.id)
+			else:
+				log.debug(f"Collected {len(items)} {kind.id} in {time.monotonic() - started:.2f} s")
+				if expired:
+					total = len(items)
+					self._partial.add(kind.id)
+					# Translators: Reported when a search took too long and stopped part way;
+					# {count} is the number of items found and {seconds} the time limit.
+					self._note = _(
+						"Long document, stopped after {seconds} seconds with {count} found. "
+						"The time limit is in the settings",
+					).format(seconds=int(seconds), count=total)
+				self._items[kind.id] = items
+				self._totals[kind.id] = total
+				self._afterCollect(kind)
+		pending, self._pending = self._pending, None
+		if pending is not None:
+			self._runCommand(pending)
 
 	def _takeNote(self, text: str) -> str:
 		"""Put a waiting note, such as a search that stopped early, in front of the next message."""
@@ -684,11 +796,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def modified(self) -> None:
 		"""The document changed: collect items again on the next command."""
-		self._items.clear()
-		self._totals.clear()
-		self._partial.clear()
-		self._index = None
-		self._inclusive = True
+		self._forget()
 
 	# AI suggestions ------------------------------------------------------------------
 

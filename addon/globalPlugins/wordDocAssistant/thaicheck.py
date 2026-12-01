@@ -13,7 +13,7 @@ import config
 import globalVars
 
 from . import thaidict, wordCom
-from .elements import CONFIG_SECTION, Action, ElementType, Item, Section, conf
+from .elements import CONFIG_SECTION, Action, ElementType, Item, LazyItem, Section, conf
 from .wordCom import COM_ERRORS, WordContext, flatText, undoRecord
 
 addonHandler.initTranslation()
@@ -75,6 +75,7 @@ class ThaiWords(ElementType):
 	id = "thaiWords"
 	vk = ord("Z")
 	slow = True
+	background = True
 	sawThai = False
 
 	@property
@@ -102,9 +103,10 @@ class ThaiWords(ElementType):
 			Section(_("Context"), multiline=True),
 		]
 
-	def collect(self, ctx, limit):
+	def collectData(self, ctx, limit):
+		"""Findings as (start, end, finding, context); runs in a background thread."""
 		dictionary = wordLists().dictionary
-		items: list[Item] = []
+		items: list[tuple[int, int, thaidict.Finding, str]] = []
 		total = 0
 		checkUnknown = bool(conf("thaiCheckUnknown"))
 		budget = wordCom.budgetOf(ctx)
@@ -127,11 +129,19 @@ class ThaiWords(ElementType):
 				rangeObj = _locate(ctx, part, finding.start, finding.word, text)
 				if rangeObj is None:
 					continue
+				try:
+					start, end = int(rangeObj.Start), int(rangeObj.End)
+				except COM_ERRORS:
+					continue
 				context = flatText(text[max(0, finding.start - 25) : finding.end + 25])
-				items.append(
-					Item(obj=finding, navRange=rangeObj, start=rangeObj.Start, cache={"context": context}),
-				)
+				items.append((start, end, finding, context))
 		return items, total
+
+	def itemsFromData(self, ctx, data) -> list[Item]:
+		return [
+			LazyItem(ctx.document, start, end, {"context": context}, obj=finding)
+			for start, end, finding, context in data
+		]
 
 	@staticmethod
 	def _problem(finding: thaidict.Finding) -> str:

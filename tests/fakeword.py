@@ -44,18 +44,31 @@ class Font:
 
 
 class Find:
+	#: False: act like a Word that finds nothing by outline level; "ignored": one that drops the criterion.
+	outlineSearch = True
+
 	def __init__(self, rangeObj):
 		self.range = rangeObj
 		self.Replacement = types.SimpleNamespace(ClearFormatting=lambda: None)
+		self.ParagraphFormat = types.SimpleNamespace(OutlineLevel=None)
 
 	def ClearFormatting(self):
 		self.__dict__.pop("Style", None)
 		self.__dict__.pop("LanguageID", None)
+		self.ParagraphFormat.OutlineLevel = None
 
 	def Execute(self, findText, *args):
 		style = getattr(self, "Style", None)
+		level = self.ParagraphFormat.OutlineLevel
+		if findText == "" and level is not None:
+			if not Find.outlineSearch:
+				return False
+			if Find.outlineSearch == "ignored":
+				# A Word that drops the criterion: everything matches.
+				return self._findRun(lambda paragraph: True)
+			return self._findRun(lambda paragraph: paragraph.OutlineLevel == level)
 		if findText == "" and style is not None:
-			return self._findStyle(style)
+			return self._findRun(lambda paragraph: paragraph.styleKey == style)
 		if len(args) < 9:
 			return self._search(findText, wildcards=len(args) > 2 and bool(args[2]))
 		replaceWith = args[8]
@@ -84,8 +97,8 @@ class Find:
 		rangeObj.Start, rangeObj.End = match.start(), match.end()
 		return True
 
-	def _findStyle(self, style):
-		"""Like Word: the match is the next run of paragraphs in the style, after the current range."""
+	def _findRun(self, matches):
+		"""Like Word: the match is the next run of matching paragraphs, after the current range."""
 		self.searches = getattr(self, "searches", 0) + 1
 		run = []
 		for paragraph in self.range.doc.paragraphs():
@@ -93,7 +106,7 @@ class Find:
 				if run:
 					break
 				continue
-			if paragraph.styleKey == style:
+			if matches(paragraph):
 				run.append(paragraph)
 			elif run:
 				break
@@ -106,7 +119,11 @@ class Find:
 class Range:
 	StoryType = 1
 
+	#: How many ranges were made: each stands for a Word object, and so for calls into Word.
+	created = 0
+
 	def __init__(self, doc, start, end):
+		Range.created += 1
 		self.doc, self.Start, self.End = doc, start, end
 		self.Font = Font()
 		self.ListFormat = types.SimpleNamespace(ListType=0)

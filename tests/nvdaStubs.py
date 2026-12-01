@@ -95,7 +95,7 @@ class KeyboardInputGesture:
 
 _module("keyboardHandler", KeyboardInputGesture=KeyboardInputGesture)
 _noop = lambda *a, **k: None  # noqa: E731
-_module("logHandler", log=types.SimpleNamespace(debugWarning=_noop, info=_noop, error=_noop))
+_module("logHandler", log=types.SimpleNamespace(debugWarning=_noop, debug=_noop, info=_noop, error=_noop))
 _module("scriptHandler", script=lambda **kw: lambda func: func)
 
 
@@ -103,7 +103,7 @@ class COMError(Exception):
 	pass
 
 
-_module("comtypes", COMError=COMError)
+_module("comtypes", COMError=COMError, COINIT_MULTITHREADED=0, CoInitializeEx=_noop, CoUninitialize=_noop)
 _module("comtypes.client")
 _module("comtypes.automation", IDispatch=None)
 _module("oleacc")

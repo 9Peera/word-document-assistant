@@ -61,6 +61,46 @@ class Item:
 	cache: dict = field(default_factory=dict)
 
 
+class LazyItem(Item):
+	"""An item known only by its position and the text read with it, as collected in the background.
+
+	Its Word range (and object) are made when first used, on NVDA's main thread, so collecting creates
+	no Word objects for items the user never visits.
+	"""
+
+	def __init__(
+		self,
+		document: Any,
+		start: int,
+		end: int,
+		cache: dict | None = None,
+		makeObj: Callable[[Any], Any] | None = None,
+		obj: Any = None,
+	):
+		self.start = start
+		self.end = end
+		self.cache = cache if cache is not None else {}
+		self._document = document
+		self._makeObj = makeObj
+		self._range: Any = None
+		self._obj = obj
+
+	@property
+	def navRange(self) -> Any:  # type: ignore[override]
+		if self._range is None:
+			self._range = self._document.Range(self.start, self.end)
+		return self._range
+
+	@property
+	def obj(self) -> Any:  # type: ignore[override]
+		if self._obj is None:
+			self._obj = self._makeObj(self.navRange) if self._makeObj else self.navRange
+		return self._obj
+
+	def __repr__(self) -> str:
+		return f"LazyItem({self.start}, {self.end}, {self.cache!r})"
+
+
 @dataclass
 class Action:
 	label: str
@@ -82,6 +122,10 @@ class ElementType:
 	slow = False
 	#: Virtual key of the letter that moves to this element in navigation mode.
 	vk = 0
+	#: Collected in a background thread with collectData and itemsFromData, so NVDA never freezes.
+	background = False
+	#: Also collected in the background as soon as navigation mode starts.
+	prefetch = False
 
 	@property
 	def label(self) -> str:
@@ -97,6 +141,20 @@ class ElementType:
 
 	def collect(self, ctx: WordContext, limit: int) -> tuple[list[Item], int]:
 		"""Return up to limit items sorted by position, and the total count."""
+		if self.background:
+			data, total = self.collectData(ctx, limit)
+			return self.itemsFromData(ctx, data), total
+		raise NotImplementedError
+
+	def collectData(self, ctx: WordContext, limit: int) -> tuple[list[Any], int]:
+		"""For background types: plain data (no Word objects) of up to limit items, and the total.
+
+		Runs in a background thread with its own WordContext.
+		"""
+		raise NotImplementedError
+
+	def itemsFromData(self, ctx: WordContext, data: list[Any]) -> list[Item]:
+		"""For background types: items made on NVDA's main thread from collectData's data."""
 		raise NotImplementedError
 
 	def summary(self, ctx: WordContext, item: Item) -> str:
@@ -163,28 +221,66 @@ def _collectRanges(
 	return items, len(items)
 
 
-def _collectProofing(ctx: WordContext, limit: int, collectionName: str) -> tuple[list[Item], int]:
-	"""Spelling or grammar errors, read part by part so a long document can stop at the time limit.
+#: Characters of context read around a spelling or grammar error.
+CONTEXT_CHARACTERS = 60
+
+
+def _proofingData(ctx: WordContext, limit: int, collectionName: str) -> list[tuple[int, int, str, str]]:
+	"""Spelling or grammar errors as (start, end, text, context), read part by part.
 
 	Asking the whole document for its errors makes Word check all of it in one call, which can take
-	minutes in a long document and cannot be stopped.
+	minutes in a long document and cannot be stopped. The text of each part is read once, so the word
+	and the context of every error come from it without more calls into Word.
 	"""
 	budget = wordCom.budgetOf(ctx)
-	items: list[Item] = []
+	result: list[tuple[int, int, str, str]] = []
 	seen: set[int] = set()
 	for part in wordCom.chunks(ctx, budget):
 		try:
+			partStart = int(part.Start)
+			partText = str(part.Text or "")
+			exact = len(partText) == int(part.End) - partStart
 			errors = getattr(part, collectionName)
 		except COM_ERRORS:
 			continue
-		found, _total = _collectRanges(errors, limit - len(items), budget)
-		for item in found:
-			if item.start not in seen:
-				seen.add(item.start)
-				items.append(item)
-		if len(items) >= limit:
-			break
-	return items, len(items)
+		for error in wordCom.iterate(errors, budget):
+			if len(result) >= limit:
+				return result
+			try:
+				start, end = int(error.Start), int(error.End)
+				if start in seen:
+					continue
+				seen.add(start)
+				if exact:
+					text = partText[start - partStart : end - partStart]
+					context = partText[
+						max(0, start - partStart - CONTEXT_CHARACTERS) : end - partStart + CONTEXT_CHARACTERS
+					]
+				else:
+					# Fields or hidden text shift positions: ask Word for this error's text.
+					text = str(error.Text or "")
+					context = ""
+			except COM_ERRORS:
+				continue
+			result.append((start, end, flatText(text), flatText(context)))
+	return result
+
+
+def _proofingItems(ctx: WordContext, data: list[tuple[int, int, str, str]]) -> list[Item]:
+	items: list[Item] = []
+	for start, end, text, context in data:
+		cache = {"word": text}
+		if context:
+			cache["context"] = context
+		items.append(LazyItem(ctx.document, start, end, cache))
+	return items
+
+
+def _itemContext(ctx: WordContext, item: Item) -> str:
+	"""The text around an error: read with the error when possible, else asked from Word once."""
+	if "context" not in item.cache:
+		item.cache["context"] = _context(ctx, item.start, getattr(item, "end", None) or item.obj.End)
+	return item.cache["context"]
 
 
 def _context(ctx: WordContext, start: int, end: int) -> str:
@@ -200,6 +296,7 @@ def _context(ctx: WordContext, start: int, end: int) -> str:
 class SpellingErrors(ElementType):
 	id = "spelling"
 	slow = True
+	background = True
 	vk = ord("S")
 
 	@property
@@ -223,8 +320,12 @@ class SpellingErrors(ElementType):
 			Section(_("Suggestions"), multiline=True),
 		]
 
-	def collect(self, ctx, limit):
-		return _collectProofing(ctx, limit, "SpellingErrors")
+	def collectData(self, ctx, limit):
+		data = _proofingData(ctx, limit, "SpellingErrors")
+		return data, len(data)
+
+	def itemsFromData(self, ctx, data):
+		return _proofingItems(ctx, data)
 
 	def _word(self, item: Item) -> str:
 		if "word" not in item.cache:
@@ -247,18 +348,16 @@ class SpellingErrors(ElementType):
 		text = self._word(item)
 		if conf("speakSpellingContext"):
 			# Translators: Spoken after a misspelled word, followed by the text around it.
-			text += ", " + _("in context: {context}").format(
-				context=_context(ctx, item.obj.Start, item.obj.End),
-			)
+			text += ", " + _("in context: {context}").format(context=_itemContext(ctx, item))
 		return text
 
 	def row(self, ctx, item):
-		return [self._word(item), _context(ctx, item.obj.Start, item.obj.End)]
+		return [self._word(item), _itemContext(ctx, item)]
 
 	def sectionTexts(self, ctx, item):
 		return [
 			self._word(item),
-			_context(ctx, item.obj.Start, item.obj.End),
+			_itemContext(ctx, item),
 			# Translators: Shown when Word has no suggestions for a misspelled word.
 			", ".join(self._suggestions(item)) or _("No suggestions"),
 		]
@@ -304,7 +403,7 @@ class SpellingErrors(ElementType):
 						_("AI suggestions..."),
 						lambda: host.aiWordSuggestions(
 							self._word(item),
-							_context(ctx, item.obj.Start, item.obj.End),
+							_itemContext(ctx, item),
 							lambda text: self._replace(ctx, item, text, host),
 						),
 					),
@@ -340,6 +439,7 @@ class SpellingErrors(ElementType):
 class GrammarErrors(ElementType):
 	id = "grammar"
 	slow = True
+	background = True
 	vk = ord("G")
 
 	@property
@@ -357,14 +457,24 @@ class GrammarErrors(ElementType):
 		# Translators: Section label in the grammar issue details.
 		return [Section(_("Text with the issue"), multiline=True)]
 
-	def collect(self, ctx, limit):
-		return _collectProofing(ctx, limit, "GrammaticalErrors")
+	def collectData(self, ctx, limit):
+		data = _proofingData(ctx, limit, "GrammaticalErrors")
+		return data, len(data)
+
+	def itemsFromData(self, ctx, data):
+		return _proofingItems(ctx, data)
+
+	@staticmethod
+	def _text(item: Item) -> str:
+		if not item.cache.get("word"):
+			item.cache["word"] = flatText(item.obj.Text)
+		return item.cache["word"]
 
 	def summary(self, ctx, item):
-		return flatText(item.obj.Text, 200)
+		return self._text(item)[:200]
 
 	def row(self, ctx, item):
-		return [flatText(item.obj.Text, 150)]
+		return [self._text(item)[:150]]
 
 	def sectionTexts(self, ctx, item):
 		return [wordCom.cleanText(item.obj.Text)]

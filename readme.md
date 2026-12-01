@@ -291,7 +291,7 @@ NVDA menu, Preferences, Settings, Word Document Assistant:
 * Report the author, and the date, of comments and revisions
 * Speak the text around misspelled words, and how many characters on each side
 * Maximum items collected for each type (for very long documents)
-* Longest search time in seconds (default 10). In a very long document a search stops at this limit and reports how many items it found so far, so NVDA never waits a long time for Word
+* Longest search time in seconds (default 10). In a very long document a search stops at this limit and reports how many items it found so far, so NVDA never waits a long time for Word. Headings, spelling and grammar errors and the word list check are collected in the background: NVDA keeps speaking meanwhile, and the key you pressed runs as soon as the list is ready. Headings start collecting as soon as navigation mode starts
 * Languages I write in: used by the language check (L) to choose the language of each writing system
 * AI suggestions: on or off, service, API key, service address, model, the language AI answers in (the language of the text, or a fixed language), and a connection test
 * Word list check: for Thai also report words not in the word list, weekly check for new Thai word lists, the LibreOffice Thai dictionary, and an organization list of commonly misspelled words

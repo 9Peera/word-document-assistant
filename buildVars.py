@@ -38,10 +38,10 @@ Main features:
 - AI services: Google Gemini (free tier), Anthropic Claude and OpenAI (paid), OpenAI compatible services, or Ollama on this computer for confidential documents. Guided API key setup (NVDA+Control+Shift+F8) with automatic model choice.
 - Every change is one Word undo step. Long documents are searched within a time limit so NVDA never freezes. API keys are encrypted for the Windows user. Keys work with any keyboard layout. English and Thai interface; translations are welcome."""),
 	# version
-	addon_version="1.1.0",
+	addon_version="1.1.1",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
-	addon_changelog=_("""Support for documents in any language, following the Add-on Store review. The language check (L) now covers Thai, Lao, Khmer, Burmese, Arabic, Hebrew, Cyrillic, Greek, Devanagari, Bengali, Tamil and other writing systems, with a setting for the languages you write in. Numbers and dates (Y) changes digits of many scripts. The word list check (Z) finds commonly misspelled words in any language, with a bundled English list and your own list. AI answers and translates in more than 50 languages. New APA 7, MLA 9 and Harvard formats. The documentation now says which extras are for Thai users."""),
+	addon_changelog=_("""Much faster headings and no more freezing on the first move in long documents. Headings are read in runs with Word's search by outline level, so even documents with hundreds of headings are ready in moments. Headings, spelling and grammar errors and the word list check are collected in the background: NVDA keeps speaking, and the key you pressed runs as soon as the list is ready. Headings start collecting when navigation mode starts. Speaking and listing items no longer asks Word for each one."""),
 	# Author(s)
 	addon_author="Peera Pilarit <9peera@gmail.com>",
 	# URL for the add-on documentation support

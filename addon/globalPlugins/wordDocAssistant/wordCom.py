@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
-from collections.abc import Iterator
+import traceback
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -157,21 +159,28 @@ def findAll(
 	languageId: int | None = None,
 	budget: Budget | None = None,
 	paragraphs: bool = False,
+	outlineLevel: int | None = None,
+	live: bool = False,
 ) -> Iterator[Any]:
 	"""Ranges Word's own search finds inside rangeObj. Much faster than reading the text piece by piece.
 
 	With paragraphs, the paragraph of each match is given instead, once, and the search goes on after it.
+	With live, the search range itself is given: read what is needed from it before asking for the next
+	match. It saves creating a new Word object for every match, and Word answers properties of an object
+	it already knows faster.
 	"""
 	search = rangeObj.Duplicate
 	end = int(rangeObj.End)
 	finder = search.Find
-	formatted = style is not None or languageId is not None
+	formatted = style is not None or languageId is not None or outlineLevel is not None
 	try:
 		finder.ClearFormatting()
 		if style is not None:
 			finder.Style = style
 		if languageId is not None:
 			finder.LanguageID = languageId
+		if outlineLevel is not None:
+			finder.ParagraphFormat.OutlineLevel = outlineLevel
 	except COM_ERRORS:
 		# For example a style that does not exist in this document.
 		_clearFind(finder)
@@ -209,7 +218,7 @@ def findAll(
 				yield paragraph
 			else:
 				lastEnd = foundEnd
-				yield search.Duplicate
+				yield search if live else search.Duplicate
 			if foundEnd >= end:
 				return
 			try:
@@ -218,6 +227,54 @@ def findAll(
 				return
 	finally:
 		_clearFind(finder)
+
+
+def runInBackground(
+	hwnd: int,
+	job: Callable[[WordContext], Any],
+	done: Callable[[Any, BaseException | None], None],
+) -> threading.Thread:
+	"""Run job with its own connection to Word in a background thread, so NVDA keeps talking.
+
+	Every call into Word waits until Word is free, and Word is often busy with a long document
+	(pagination, spelling). On NVDA's main thread such waits freeze NVDA, so slow collections run here.
+	job must return plain data (numbers and text, no Word objects); done(result, error) is then called on
+	NVDA's main thread.
+	"""
+
+	def work() -> None:
+		result: Any = None
+		failure: BaseException | None = None
+		initialized = False
+		try:
+			comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+			initialized = True
+			result = _runJob(hwnd, job)
+		except BaseException as error:  # noqa: BLE001 - reported to the main thread
+			# Only the text goes on: the traceback holds this thread's Word objects, which must be
+			# released here, before COM is closed in this thread.
+			failure = RuntimeError("".join(traceback.format_exception(error)))
+			del error
+		finally:
+			if initialized:
+				try:
+					comtypes.CoUninitialize()
+				except OSError:
+					pass
+		import wx
+
+		wx.CallAfter(done, result, failure)
+
+	thread = threading.Thread(target=work, name="wordDocAssistant collector", daemon=True)
+	thread.start()
+	return thread
+
+
+def _runJob(hwnd: int, job: Callable[[WordContext], Any]) -> Any:
+	"""Every Word object of the job lives in this function, so all are released when it returns."""
+	ctx = WordContext(_getWindowObject(hwnd))
+	ctx.hwnd = hwnd
+	return job(ctx)
 
 
 def _clearFind(finder: Any) -> None:
@@ -288,6 +345,8 @@ class WordContext:
 		self.window = window
 		self.document = window.Document
 		self.application = window.Application
+		#: The Word document window; background collections open their own connection to it.
+		self.hwnd = 0
 		#: Time limit of the collection in progress; see Budget.
 		self.budget = Budget(float("inf"))
 
@@ -306,7 +365,9 @@ class WordContext:
 			# Translators: Reported when the focus is in Word but not in the document text.
 			raise WordUnavailable(_("Move the focus to the document text first"))
 		try:
-			return cls(_getWindowObject(hwnd))
+			ctx = cls(_getWindowObject(hwnd))
+			ctx.hwnd = hwnd
+			return ctx
 		except COM_ERRORS as error:
 			log.debugWarning("Cannot reach the Word object model", exc_info=True)
 			raise WordUnavailable(

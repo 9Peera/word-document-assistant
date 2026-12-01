@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1
+
+Smooth navigation in long documents, especially headings.
+
+* Why it was slow: every call from NVDA into Word goes between programs and waits until Word is free, and Word is often busy with a long document (pagination, spelling). Headings asked every style of the document and then every heading paragraph for its details, several calls each, all on NVDA's main thread, so NVDA and Word froze on the first move.
+* Headings are now found with Word's search by outline level (levels 1 to 9). Each match is a run of headings next to each other, and their positions and text are read from the match in one go, so there are a handful of calls instead of thousands. If Word cannot search by outline level, the heading styles are searched instead.
+* Headings, spelling errors, grammar issues and the word list check are collected in a background thread with its own connection to Word. NVDA keeps speaking and reading keys; the key you pressed runs as soon as the list is ready, and pressing it again does not start a second search.
+* Headings start collecting as soon as navigation mode starts, so they are usually ready when you press O.
+* Items keep the text read while collecting: speaking an item and opening the list (Space) no longer ask Word for each item. Word objects are only made for the item you move to.
+* Spelling and grammar errors take their word and context from the text already read, instead of one extra call each.
+
 ## 1.1.0
 
 Support for documents in any language, following the NVDA Add-on Store review.
