@@ -136,7 +136,7 @@ def test_modal_helper_and_secret_logging(monkeypatch):
 	assert calls == ["pre", "ShowModal", "post"]
 	calls.clear()
 	gui.message = type(
-		"message", (), {"displayDialogAsModal": staticmethod(lambda dialog: calls.append("nvda") or 5101)}
+		"message", (), {"displayDialogAsModal": staticmethod(lambda dialog: calls.append("nvda") or 5101)},
 	)
 	try:
 		assert nvdaCompat.showModal(Dialog(object())) == 5101
@@ -157,3 +157,49 @@ def test_modal_helper_and_secret_logging(monkeypatch):
 	monkeypatch.setattr(nvdaCompat.log, "debugWarning", oldLog, raising=False)
 	nvdaCompat.logSensitive("key AQ.y")
 	assert logged == [("key AQ.x", True), ("key AQ.y", None)]
+
+
+def test_answers_speak_in_on_demand_speech_mode(monkeypatch):
+	"""NVDA only speaks in on-demand mode while a speakOnDemand script runs; answers that arrive later
+	(background collections, AI, the item chosen in a list) are allowed for that one message."""
+	import enum
+	import types
+
+	import nvdaStubs
+	import speech
+	from wordDocAssistant import nvdaCompat
+
+	class SpeechMode(enum.IntEnum):
+		off = 0
+		beeps = 1
+		talk = 2
+		onDemand = 3
+
+	state = types.SimpleNamespace(speechMode=SpeechMode.onDemand)
+	modesWhileSpeaking = []
+	monkeypatch.setattr(speech, "SpeechMode", SpeechMode, raising=False)
+	monkeypatch.setattr(
+		speech, "getState", lambda: types.SimpleNamespace(speechMode=state.speechMode), raising=False,
+	)
+	monkeypatch.setattr(
+		speech, "setSpeechMode", lambda mode: setattr(state, "speechMode", mode), raising=False,
+	)
+	import ui
+
+	original = ui.message
+	monkeypatch.setattr(
+		ui, "message", lambda text: modesWhileSpeaking.append(state.speechMode) or original(text),
+	)
+	nvdaCompat.say("Level 1: Chapter 1")
+	assert modesWhileSpeaking == [SpeechMode.talk]
+	assert state.speechMode == SpeechMode.onDemand  # the user's mode is back at once
+	assert nvdaStubs.spoken[-1] == "Level 1: Chapter 1"
+	state.speechMode = SpeechMode.off
+	nvdaCompat.say("hidden")
+	assert modesWhileSpeaking[-1] == SpeechMode.off  # speech off is respected
+
+
+def test_messages_go_through_say():
+	"""Answers to commands use nvdaCompat.say; plain ui.message is left for unasked notices."""
+	allowed = {"nvdaCompat.py", "wordListUpdates.py"}
+	assert not [name for name, text in SOURCES.items() if "ui.message" in text and name not in allowed]

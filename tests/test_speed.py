@@ -45,7 +45,9 @@ def test_headings_are_read_in_runs_with_few_word_objects():
 	assert data[1][3] == "Section 1.1"
 	# Positions come from the runs, not from one Word object per heading.
 	paragraphs = doc.paragraphs()
-	assert [(s, e) for s, e, _l, _t in data] == [(paragraphs[i].start, paragraphs[i].end) for i in sorted(levels)]
+	assert [(s, e) for s, e, _l, _t in data] == [
+		(paragraphs[i].start, paragraphs[i].end) for i in sorted(levels)
+	]
 	assert made < 20
 
 
@@ -169,7 +171,9 @@ def test_a_failed_background_collection_falls_back(monkeypatch):
 def test_background_thread_hands_plain_results_to_the_main_thread(monkeypatch):
 	results = []
 	monkeypatch.setattr(wordCom, "_runJob", lambda hwnd, job: job(None))
-	thread = wordCom.runInBackground(1, lambda ctx: [1, "two"], lambda result, error: results.append((result, error)))
+	thread = wordCom.runInBackground(
+		1, lambda ctx: [1, "two"], lambda result, error: results.append((result, error)),
+	)
 	thread.join(5)
 	assert results == [([1, "two"], None)]
 

@@ -12,7 +12,7 @@ import addonHandler
 import wx
 from gui import guiHelper
 
-from . import languages
+from . import languages, nvdaCompat
 from .wordCom import COM_ERRORS, WordContext, cleanText, undoRecord
 
 addonHandler.initTranslation()
@@ -115,10 +115,9 @@ class ResultDialog(wx.Dialog):
 
 	def _copy(self) -> None:
 		import api
-		import ui
 
 		if api.copyToClip(self.text.GetValue()):
-			ui.message(_("Copied"))
+			nvdaCompat.say(_("Copied"))
 
 
 #: Results of the compare dialog.
@@ -173,10 +172,9 @@ class CompareDialog(wx.Dialog):
 
 	def _copy(self) -> None:
 		import api
-		import ui
 
 		if api.copyToClip(self.value):
-			ui.message(_("Copied"))
+			nvdaCompat.say(_("Copied"))
 
 
 def textRange(rangeObj: Any) -> Any:

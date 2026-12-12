@@ -6,11 +6,10 @@
 from __future__ import annotations
 
 import addonHandler
-import ui
 import wx
 from gui import guiHelper
 
-from . import ai, presets
+from . import ai, nvdaCompat, presets
 from .presets import ApplyOptions, Preset
 
 addonHandler.initTranslation()
@@ -146,7 +145,7 @@ class FormatChooserDialog(wx.Dialog):
 			self.formats.SetSelection(index)
 			self._showDescription()
 		# Translators: Spoken when AI recommends a format.
-		ui.message(_("AI recommends {text}").format(text=text))
+		nvdaCompat.say(_("AI recommends {text}").format(text=text))
 
 	def _onOk(self) -> None:
 		index = self.formats.GetSelection()

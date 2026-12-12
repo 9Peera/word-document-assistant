@@ -303,13 +303,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return ("unknown",)
 		return None
 
-	@blockAction.when(blockAction.Context.SECURE_MODE)
 	@script(
 		# Translators: Description of the command in the Input Gestures dialog.
 		description=_("Turns document navigation mode on or off in Microsoft Word"),
 		gesture="kb:NVDA+shift+f8",
 		speakOnDemand=True,
 	)
+	@blockAction.when(blockAction.Context.SECURE_MODE)
 	def script_toggleNavigationMode(self, gesture):
 		if self.active:
 			# Translators: Reported when navigation mode ends.
@@ -317,13 +317,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		else:
 			self._enter()
 
-	@blockAction.when(blockAction.Context.SECURE_MODE, blockAction.Context.MODAL_DIALOG_OPEN)
 	@script(
 		# Translators: Description of the command in the Input Gestures dialog.
 		description=_("Sets up or updates the AI service and API key of Word Document Assistant"),
 		gesture="kb:NVDA+control+shift+f8",
 		speakOnDemand=True,
 	)
+	@blockAction.when(blockAction.Context.SECURE_MODE, blockAction.Context.MODAL_DIALOG_OPEN)
 	def script_aiKeySetup(self, gesture):
 		wx.CallAfter(keySetup.show)
 
@@ -347,7 +347,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.modified()
 			sounds.play(sounds.ERROR)
 			# Translators: Reported when Word does not answer a request.
-			ui.message(_("Word did not respond, please try again"))
+			nvdaCompat.say(_("Word did not respond, please try again"))
 
 	# Entering and leaving the mode ------------------------------------------------
 
@@ -355,7 +355,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		try:
 			self._ctx = WordContext.fromFocus()
 		except WordUnavailable as error:
-			ui.message(str(error))
+			nvdaCompat.say(str(error))
 			return
 		try:
 			self.anchor = self.ctx.selection.Range.Duplicate
@@ -367,7 +367,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.active = True
 		sounds.play(sounds.ENTER)
 		# Translators: Reported when navigation mode starts; {kind} is the current element type.
-		ui.message(_("Navigation mode, {kind}").format(kind=self.kind.label))
+		nvdaCompat.say(_("Navigation mode, {kind}").format(kind=self.kind.label))
 		# Start collecting what is often wanted first, such as headings, while the user listens.
 		for kind in registry.NAVIGATION_TYPES:
 			if kind.prefetch:
@@ -408,7 +408,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		sounds.play(sounds.EXIT)
 		if message:
 			speech.cancelSpeech()
-			ui.message(message)
+			nvdaCompat.say(message)
 
 	# Commands in the mode -------------------------------------------------------
 
@@ -445,7 +445,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				raise ItemsPending(kind.id)
 			if kind.slow:
 				# Translators: Reported while a slow list, such as spelling errors, is collected.
-				ui.message(_("Collecting {kind}...").format(kind=kind.label))
+				nvdaCompat.say(_("Collecting {kind}...").format(kind=kind.label))
 			self._collect(kind, conf("collectSeconds"))
 			self._afterCollect(kind)
 		return self._items[kind.id]
@@ -492,7 +492,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return False
 		if announce:
 			# Translators: Reported while a list, such as headings, is collected; {kind} is its name.
-			ui.message(_("Collecting {kind}...").format(kind=kind.label))
+			nvdaCompat.say(_("Collecting {kind}...").format(kind=kind.label))
 		if self._running.get(kind.id) == self._generation:
 			return True
 		generation = self._generation
@@ -573,7 +573,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _noItems(self, kind: ElementType) -> None:
 		sounds.play(sounds.ERROR)
 		# Translators: Reported when the document has no items of a type, for example "No Comments".
-		ui.message(self._takeNote(_("No {kind}").format(kind=kind.label)))
+		nvdaCompat.say(self._takeNote(_("No {kind}").format(kind=kind.label)))
 
 	def _move(self, direction: int) -> None:
 		kind = self.kind
@@ -621,7 +621,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				# Translators: Reported when navigation wraps around the document.
 				text = _("Wrapped") + ", " + text
 		speech.cancelSpeech()
-		ui.message(self._takeNote(text))
+		nvdaCompat.say(self._takeNote(text))
 
 	def _edge(self, direction: int) -> None:
 		items = self.getItems(self.kind)
@@ -639,10 +639,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Searching a long document can take a while: slow types wait until the user moves to an item,
 		# the others are counted only if that is quick.
 		if kind.id not in self._items and (kind.slow or not self._collect(kind, QUICK_COUNT_SECONDS, False)):
-			ui.message(kind.label)
+			nvdaCompat.say(kind.label)
 			return
 		# Translators: Reported when the element type changes, for example "Comments, 5".
-		ui.message(self._takeNote(_("{kind}, {count}").format(kind=kind.label, count=self._totals[kind.id])))
+		nvdaCompat.say(
+			self._takeNote(_("{kind}, {count}").format(kind=kind.label, count=self._totals[kind.id])),
+		)
 
 	def _letter(self, vk: int, shift: bool) -> None:
 		kind = registry.TYPES_BY_VK.get(vk)
@@ -664,7 +666,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			message = wordCom.positionInfo(self.ctx)
 		elif vk == CMD_SUMMARY:
 			# Translators: Reported while the document summary is being collected.
-			ui.message(_("Counting..."))
+			nvdaCompat.say(_("Counting..."))
 			message = wordCom.documentSummary(self.ctx)
 		elif vk == CMD_AI:
 			wx.CallAfter(self._aiProofread, shift)
@@ -686,7 +688,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			sounds.play(sounds.ERROR)
 			return
 		speech.cancelSpeech()
-		ui.message(message)
+		nvdaCompat.say(message)
 
 	def _edit(self) -> None:
 		item = self._currentItem()
@@ -710,7 +712,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if item is None:
 			sounds.play(sounds.ERROR)
 			# Translators: Reported when a command needs a current item but none is selected yet.
-			ui.message(_("No current item, use the arrow keys first"))
+			nvdaCompat.say(_("No current item, use the arrow keys first"))
 			return
 		text = self.kind.detailsText(self.ctx, item) if everything else self.kind.copyText(self.ctx, item)
 		self.copy(text)
@@ -776,7 +778,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def speak(self, message: str) -> None:
 		# A short delay lets NVDA finish announcing the focus returning to Word.
-		core.callLater(200, ui.message, message)
+		core.callLater(200, nvdaCompat.say, message)
 
 	def prompt(self, title: str, label: str, value: str = "") -> str | None:
 		result, text = dialogs.runModal(
@@ -816,7 +818,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not ai.isEnabled() or (conf("aiProvider") in ai.KEY_REQUIRED and not conf("aiApiKey")):
 			# Nothing is set up yet: open the setup dialog straight away.
 			# Translators: Reported when AI is used before it was set up.
-			ui.message(_("AI is not set up yet. Opening the AI setup"))
+			nvdaCompat.say(_("AI is not set up yet. Opening the AI setup"))
 			keySetup.show()
 			return False
 		if ai.isCloud() and not conf("aiConsent"):
@@ -837,7 +839,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _aiFailed(self, message: str, needsKey: bool = False) -> None:
 		sounds.play(sounds.ERROR)
-		ui.message(message)
+		nvdaCompat.say(message)
 		if needsKey and self.confirm(
 			# Translators: Title of the question offered when the API key does not work.
 			_("API key"),
@@ -848,7 +850,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _aiAsking(self) -> None:
 		# Translators: Reported while waiting for the AI service.
-		ui.message(_("Asking AI, please wait..."))
+		nvdaCompat.say(_("Asking AI, please wait..."))
 
 	def _aiProofread(self, selectionOnly: bool) -> None:
 		if not self.hasContext or not self._aiReady():
@@ -859,7 +861,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				if rangeObj is None or rangeObj.End <= rangeObj.Start:
 					sounds.play(sounds.ERROR)
 					# Translators: Reported when Shift+W is used without selected text.
-					ui.message(_("Select text before entering navigation mode, then press Shift+W"))
+					nvdaCompat.say(_("Select text before entering navigation mode, then press Shift+W"))
 					return
 				rangeObj = rangeObj.Duplicate
 			else:
@@ -875,7 +877,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not text.strip():
 			sounds.play(sounds.ERROR)
 			# Translators: Reported when there is no text to check.
-			ui.message(_("There is no text to check"))
+			nvdaCompat.say(_("There is no text to check"))
 			return
 		self._aiAsking()
 		ai.runInBackground(
@@ -887,7 +889,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _aiShowCorrections(self, start: int, text: str, corrections: list[dict[str, str]]) -> None:
 		if not corrections:
 			# Translators: Reported when AI finds nothing to correct.
-			ui.message(_("AI found nothing to correct"))
+			nvdaCompat.say(_("AI found nothing to correct"))
 			return
 		# Translators: Labels of the detail fields in the AI suggestion dialog.
 		originalLabel, suggestionLabel, reasonLabel = _("Original"), _("Suggestion"), _("Reason")
@@ -994,7 +996,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		def done(suggestions: list[dict[str, str]]) -> None:
 			if not suggestions:
 				# Translators: Reported when AI has no suggestions.
-				ui.message(_("AI has no suggestions"))
+				nvdaCompat.say(_("AI has no suggestions"))
 				return
 			choice = self._aiPick(
 				# Translators: Title of the dialog with AI suggestions for one word.
@@ -1018,7 +1020,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 		def done(replies: list[str]) -> None:
 			if not replies:
-				ui.message(_("AI has no suggestions"))
+				nvdaCompat.say(_("AI has no suggestions"))
 				return
 			choice = self._aiPick(
 				# Translators: Title of the dialog with AI reply drafts.
@@ -1065,7 +1067,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if not sample.strip():
 			sounds.play(sounds.ERROR)
-			ui.message(_("There is no text to check"))
+			nvdaCompat.say(_("There is no text to check"))
 			return
 		result, choice = dialogs.runModal(
 			lambda parent: formatDialog.FormatChooserDialog(parent, sample, hasSelection, recommend=True),
@@ -1082,23 +1084,23 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._aiFailed(_("Word did not respond, please try again"))
 			return
 		if not paragraphs:
-			ui.message(_("There is no text to check"))
+			nvdaCompat.say(_("There is no text to check"))
 			return
 		if len(paragraphs) >= self.MAX_FORMAT_PARAGRAPHS:
 			# Translators: Reported when the document is too long to format at once.
-			ui.message(
+			nvdaCompat.say(
 				_("Only the first {count} paragraphs will be formatted").format(
 					count=self.MAX_FORMAT_PARAGRAPHS,
 				),
 			)
 		hints = {r: presets.ROLE_HINTS[r] for r in preset.roleIds if r in presets.ROLE_HINTS}
 		# Translators: Reported while AI looks at the paragraphs; {count} is a number.
-		ui.message(_("AI is reading {count} paragraphs, please wait...").format(count=len(paragraphs)))
+		nvdaCompat.say(_("AI is reading {count} paragraphs, please wait...").format(count=len(paragraphs)))
 
 		def progress(done: int, total: int) -> None:
 			if done < total:
 				# Translators: Progress while AI reads the paragraphs.
-				wx.CallAfter(ui.message, _("{done} of {total} paragraphs").format(done=done, total=total))
+				wx.CallAfter(nvdaCompat.say, _("{done} of {total} paragraphs").format(done=done, total=total))
 
 		ai.runInBackground(
 			lambda: ai.classifyParagraphs(texts, hints, preset.name, progress),
@@ -1114,7 +1116,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if result != wx.ID_OK:
 			return
 		# Translators: Reported while the document is being formatted.
-		ui.message(_("Formatting..."))
+		nvdaCompat.say(_("Formatting..."))
 		hasThai = any("thai" in languages.scriptsIn(text) for text in texts)
 		core.callLater(300, self._aiFormatApply, preset, options, paragraphs, roles, wholeDocument, hasThai)
 
@@ -1268,7 +1270,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return None
 		if not text.strip():
 			sounds.play(sounds.ERROR)
-			ui.message(_("There is no text to check"))
+			nvdaCompat.say(_("There is no text to check"))
 			return None
 		return rangeObj, where, text
 

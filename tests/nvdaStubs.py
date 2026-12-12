@@ -113,6 +113,8 @@ class KeyboardInputGesture:
 _module("keyboardHandler", KeyboardInputGesture=KeyboardInputGesture)
 _noop = lambda *a, **k: None  # noqa: E731
 _module("logHandler", log=types.SimpleNamespace(debugWarning=_noop, debug=_noop, info=_noop, error=_noop))
+
+
 def _script(**kwargs):
 	def decorate(func):
 		func.scriptKwargs = kwargs

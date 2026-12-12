@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+* Fixed: navigation mode was silent in NVDA's on-demand speech mode (reported by the owner on NVDA 2026.3). In that mode NVDA speaks only while a command marked speakOnDemand is running, but many answers of the add-on are spoken a moment after the command returns: items collected in the background, the item chosen in the list, AI answers, the result of an action. Answers to the user's own commands now go through one function that allows speech for that message and restores the speech mode at once. Speech mode off and beeps are respected.
+* The script decorator is now the outermost decorator of the add-on's commands, as in NVDA itself.
+
 ## 1.1.2
 
 Compatibility with current and future NVDA versions (checked against NVDA 2026.1, 2026.2 and 2026.3).

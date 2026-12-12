@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import addonHandler
 import config
-import ui
 import wx
 from gui import guiHelper, nvdaControls
 from gui.settingsDialogs import SettingsPanel
@@ -207,7 +206,7 @@ class WordDocAssistantPanel(SettingsPanel):
 		try:
 			os.startfile(getattr(lists, name))
 		except OSError:
-			ui.message(getattr(lists, name))
+			nvdaCompat.say(getattr(lists, name))
 
 	def _makeAiSettings(self, helper: guiHelper.BoxSizerHelper, conf) -> None:
 		# Translators: Group of AI settings in the settings panel.
@@ -310,8 +309,12 @@ class WordDocAssistantPanel(SettingsPanel):
 	def _onTest(self, event) -> None:
 		self._saveAi()
 		# Translators: Reported while the AI connection is tested.
-		ui.message(_("Testing..."))
-		ai.runInBackground(ai.testConnection, ui.message, lambda message, needsKey: ui.message(message))
+		nvdaCompat.say(_("Testing..."))
+		ai.runInBackground(
+			ai.testConnection,
+			nvdaCompat.say,
+			lambda message, needsKey: nvdaCompat.say(message),
+		)
 
 	def onSave(self):
 		conf = config.conf[CONFIG_SECTION]

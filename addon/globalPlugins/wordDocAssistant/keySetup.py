@@ -10,12 +10,11 @@ import os
 import addonHandler
 import api
 import config
-import ui
 import wx
 from gui import guiHelper
 from logHandler import log
 
-from . import ai
+from . import ai, nvdaCompat
 from .elements import CONFIG_SECTION
 
 addonHandler.initTranslation()
@@ -165,7 +164,7 @@ class KeySetupDialog(wx.Dialog):
 			return
 		self.status.SetValue(message)
 		if speak:
-			ui.message(message)
+			nvdaCompat.say(message)
 
 	def _openKeyPage(self) -> None:
 		url = ai.KEY_PAGES.get(self.providerId)
@@ -217,7 +216,7 @@ class KeySetupDialog(wx.Dialog):
 		self.key.SetValue(ai.cleanKey(text))
 		if announce:
 			# Translators: Reported when an API key was taken from the clipboard.
-			ui.message(_("API key found on the clipboard"))
+			nvdaCompat.say(_("API key found on the clipboard"))
 		self._test()
 
 	def _test(self) -> None:
@@ -306,7 +305,7 @@ class KeySetupDialog(wx.Dialog):
 				conf[name] = value
 		ai.saveKey(values["aiProvider"], values["aiApiKey"])
 		# Translators: Reported after the AI settings were saved.
-		ui.message(_("AI settings saved"))
+		nvdaCompat.say(_("AI settings saved"))
 		self.EndModal(wx.ID_OK)
 
 

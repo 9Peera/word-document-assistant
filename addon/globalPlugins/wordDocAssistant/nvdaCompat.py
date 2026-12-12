@@ -12,7 +12,8 @@ otherwise, so a future NVDA change means editing this module only:
 * Modal dialogs are shown through gui.message.displayDialogAsModal when it exists: NVDA then knows a
   modal dialog is open, warns about blocked actions and does not exit underneath it.
 * Log messages that may hold an API key are logged with redactSecrets=True (NVDA 2026.2 and later).
-* Scripts are marked speakOnDemand, so the add-on still talks in NVDA's "on-demand" speech mode.
+* Scripts are marked speakOnDemand, and answers to the user's commands are spoken with say(), so the
+  add-on still talks in NVDA's "on-demand" speech mode.
 """
 
 from __future__ import annotations
@@ -39,7 +40,11 @@ def showModal(dialog: wx.Dialog) -> int:
 		gui.mainFrame.prePopup()
 	try:
 		message = getattr(gui, "message", None)
-		displayDialogAsModal: Callable[[wx.Dialog], Any] | None = getattr(message, "displayDialogAsModal", None)
+		displayDialogAsModal: Callable[[wx.Dialog], Any] | None = getattr(
+			message,
+			"displayDialogAsModal",
+			None,
+		)
 		if callable(displayDialogAsModal):
 			return int(displayDialogAsModal(dialog))
 		return dialog.ShowModal()
@@ -72,3 +77,32 @@ def speakOnDemand(function: Callable[..., Any]) -> Callable[..., Any]:
 	"""Mark a script that is not made with the script decorator as speaking in on-demand speech mode."""
 	function.speakOnDemand = True  # type: ignore[attr-defined]
 	return function
+
+
+def say(text: str) -> None:
+	"""Speak and braille the answer to the user's own command, also in on-demand speech mode.
+
+	In on-demand mode NVDA only speaks while a script marked speakOnDemand is running. Many answers of the
+	add-on arrive after the command returned: items collected in the background, an AI answer, the item
+	chosen in a list, the result of an action. They are still answers the user asked for, so speech is
+	allowed for this one message and the user's speech mode is restored at once. Speech mode off and beeps
+	are always respected.
+	"""
+	import speech
+	import ui
+
+	try:
+		mode = speech.getState().speechMode
+		onDemand = speech.SpeechMode.onDemand
+		talk = speech.SpeechMode.talk
+	except AttributeError:
+		ui.message(text)
+		return
+	if mode != onDemand:
+		ui.message(text)
+		return
+	speech.setSpeechMode(talk)
+	try:
+		ui.message(text)
+	finally:
+		speech.setSpeechMode(mode)

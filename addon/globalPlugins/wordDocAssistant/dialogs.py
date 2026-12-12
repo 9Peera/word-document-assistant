@@ -19,6 +19,8 @@ from .wordCom import COM_ERRORS
 if TYPE_CHECKING:
 	from . import GlobalPlugin
 
+from . import nvdaCompat
+
 addonHandler.initTranslation()
 
 
@@ -333,10 +335,8 @@ class ChoiceDialog(wx.Dialog):
 		if self.multiple:
 			self.chosen = list(self.list.GetCheckedItems())
 			if not self.chosen:
-				import ui
-
 				# Translators: Reported when no AI suggestion was checked.
-				ui.message(_("Check the suggestions to use with the Space bar first"))
+				nvdaCompat.say(_("Check the suggestions to use with the Space bar first"))
 				return
 		else:
 			index = self.list.GetSelection()
@@ -347,11 +347,10 @@ class ChoiceDialog(wx.Dialog):
 
 	def _copy(self) -> None:
 		import api
-		import ui
 
 		index = self.list.GetSelection()
 		if 0 <= index < len(self.details) and self.details[index]:
 			text = next((t for name, t in self.details[index] if name == self.suggestionLabel), "")
 			if text and api.copyToClip(text):
 				# Translators: Reported after text was copied to the clipboard.
-				ui.message(_("Copied"))
+				nvdaCompat.say(_("Copied"))

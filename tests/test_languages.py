@@ -66,7 +66,12 @@ def test_paragraph_actions_offer_the_language_of_each_script():
 
 
 def test_digits_of_many_scripts():
-	assert languages.countDigitSystems("12 ๓ ٤٥ ۶") == {"western": 2, "thai": 1, "arabicIndic": 2, "persian": 1}
+	assert languages.countDigitSystems("12 ๓ ٤٥ ۶") == {
+		"western": 2,
+		"thai": 1,
+		"arabicIndic": 2,
+		"persian": 1,
+	}
 	doc = Doc(["Price 2026, ٣٤"])
 	ctx = Context(doc)
 	assert tools.convertDigits(ctx, doc.Content, "western", "arabicIndic") == 4

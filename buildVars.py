@@ -38,10 +38,10 @@ Main features:
 - AI services: Google Gemini (free tier), Anthropic Claude and OpenAI (paid), OpenAI compatible services, or Ollama on this computer for confidential documents. Guided API key setup (NVDA+Control+Shift+F8) with automatic model choice.
 - Every change is one Word undo step. Long documents are searched within a time limit so NVDA never freezes. API keys are encrypted for the Windows user. Keys work with any keyboard layout. English and Thai interface; translations are welcome."""),
 	# version
-	addon_version="1.1.2",
+	addon_version="1.1.3",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
-	addon_changelog=_("""Keeps to NVDA's current way of working, checked against the changes in NVDA 2026.2 and 2026.3. All commands speak in NVDA's on-demand speech mode. Dialogs open the way NVDA expects, so NVDA knows a dialog is open and warns about blocked actions. The AI setup command is blocked on secure screens and while an NVDA dialog is open. AI error messages in the NVDA log have API keys masked on NVDA 2026.2 and later. API key encryption no longer changes shared Windows library settings used by NVDA and other add-ons, and keys are never rewritten on secure screens."""),
+	addon_changelog=_("""Fixed: in NVDA's on-demand speech mode the navigation mode was silent. NVDA only speaks in that mode while the command runs, but many answers of the add-on arrive a moment later (items collected in the background, the item chosen in a list, AI answers, results of actions). Every answer to your own command is now spoken in on-demand mode too; speech off and beeps modes are still respected."""),
 	# Author(s)
 	addon_author="Peera Pilarit <9peera@gmail.com>",
 	# URL for the add-on documentation support
