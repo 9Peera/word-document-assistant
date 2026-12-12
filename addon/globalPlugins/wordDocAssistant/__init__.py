@@ -20,6 +20,7 @@ import gui
 import speech
 import ui
 import wx
+from gui import blockAction
 from keyboardHandler import KeyboardInputGesture
 from logHandler import log
 from scriptHandler import script
@@ -31,6 +32,7 @@ from . import (
 	formatDialog,
 	keySetup,
 	languages,
+	nvdaCompat,
 	presets,
 	registry,
 	settings,
@@ -301,10 +303,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return ("unknown",)
 		return None
 
+	@blockAction.when(blockAction.Context.SECURE_MODE)
 	@script(
 		# Translators: Description of the command in the Input Gestures dialog.
 		description=_("Turns document navigation mode on or off in Microsoft Word"),
 		gesture="kb:NVDA+shift+f8",
+		speakOnDemand=True,
 	)
 	def script_toggleNavigationMode(self, gesture):
 		if self.active:
@@ -313,14 +317,18 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		else:
 			self._enter()
 
+	@blockAction.when(blockAction.Context.SECURE_MODE, blockAction.Context.MODAL_DIALOG_OPEN)
 	@script(
 		# Translators: Description of the command in the Input Gestures dialog.
 		description=_("Sets up or updates the AI service and API key of Word Document Assistant"),
 		gesture="kb:NVDA+control+shift+f8",
+		speakOnDemand=True,
 	)
 	def script_aiKeySetup(self, gesture):
 		wx.CallAfter(keySetup.show)
 
+	# Every navigation key speaks its result, also in NVDA's on-demand speech mode.
+	@nvdaCompat.speakOnDemand
 	def script_modeKey(self, gesture):
 		command = self._classify(gesture)
 		if command is None:
@@ -715,6 +723,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 
 		def show():
+			# A popup menu, not a dialog: NVDA's prePopup and postPopup bring NVDA's window forward.
 			gui.mainFrame.prePopup()
 			try:
 				action = dialogs.chooseAction(gui.mainFrame, actions)

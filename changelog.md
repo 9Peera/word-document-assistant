@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.2
+
+Compatibility with current and future NVDA versions (checked against NVDA 2026.1, 2026.2 and 2026.3).
+
+* The add-on uses no NVDA name that NVDA 2026.1 removed or that 2026.2 and 2026.3 deprecated, and no private NVDA name. A test now checks this on every change.
+* Speech on-demand mode: the navigation mode keys, the mode toggle and the AI setup command speak their result in NVDA's on-demand speech mode too.
+* Dialogs are shown with NVDA's modal dialog helper when it is available, so NVDA knows a dialog is open: it warns about actions blocked by the dialog and does not exit underneath it.
+* NVDA+Control+Shift+F8 (AI setup) is blocked on secure screens and while an NVDA dialog is open; NVDA+Shift+F8 is blocked on secure screens.
+* AI error messages written to the NVDA log are logged with NVDA's secret masking (NVDA 2026.2 and later).
+* API key encryption uses its own handles to the Windows libraries instead of changing the shared ones that NVDA and other add-ons use. Stored keys are never rewritten on secure screens.
+* NVDA features that differ between versions are in one module (nvdaCompat), so a future NVDA change needs only one place updated.
+* Last tested NVDA version: 2026.3.
+
 ## 1.1.1
 
 Smooth navigation in long documents, especially headings.

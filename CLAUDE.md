@@ -10,7 +10,7 @@
 
 ## Targets
 
-- NVDA 2026.1 and later (`minimumNVDAVersion = 2026.1`, `lastTestedNVDAVersion = 2026.1.1`). NVDA 2026.1 is **64-bit, Python 3.13**: never bundle 32-bit DLLs or compiled libraries.
+- NVDA 2026.1 and later (`minimumNVDAVersion = 2026.1`, `lastTestedNVDAVersion = 2026.3`). NVDA 2026.1 is **64-bit, Python 3.13**: never bundle 32-bit DLLs or compiled libraries.
 - Microsoft Word: Microsoft 365, Office 2021, Office 2019 (32-bit and 64-bit Office, UIA on and off).
 - Word is driven through its **object model over COM** (`wordCom.py`), not through UIA.
 
@@ -41,6 +41,7 @@ Real testing needs Windows with NVDA and Word. Say clearly when something was on
 | `presets.py` / `formatDialog.py` | Document format presets and AI formatting |
 | `tools.py` | Number tools (digits of many scripts, Thai era), result and compare dialogs |
 | `dialogs.py`, `settings.py`, `sounds.py`, `wordCom.py` | Shared dialogs, settings panel and config spec, earcons, COM helpers |
+| `nvdaCompat.py` | NVDA features that differ between versions: modal dialogs, secret-masked logging, on-demand speech |
 | `data/` | Bundled word lists (PyThaiNLP CC0) and the misspelling list; see `data/README.md` for licences |
 
 Tests live in `tests/`: `nvdaStubs.py` stands in for NVDA modules, `fakeword.py` is a small fake Word object model, and `fakeword.Host` records what actions ask of the add-on.
@@ -63,6 +64,7 @@ Tests live in `tests/`: `nvdaStubs.py` stands in for NVDA modules, `fakeword.py`
 6. Respect `globalVars.appArgs.secure`: no settings panel, no network, no writes on secure screens.
 7. Only use word lists and data whose licence allows reuse. The Royal Institute (ราชบัณฑิตยสถาน) dictionary is copyrighted and not open data: do not scrape or bundle it.
 8. Never put API keys or other secrets in the repository or in tests.
+9. NVDA API: public names only (no `_private`), nothing removed or deprecated (`tests/test_nvdaApi.py` checks a list; extend it when NVDA announces changes). Show modal dialogs only through `dialogs.runModal` / `nvdaCompat.showModal`; mark every script `speakOnDemand`; block scripts that open dialogs with `gui.blockAction`; log anything that may hold a key with `nvdaCompat.logSensitive`; never set argtypes on `ctypes.windll` functions. Version differences go in `nvdaCompat.py`.
 
 ## Releasing a version
 
@@ -77,5 +79,5 @@ Tests live in `tests/`: `nvdaStubs.py` stands in for NVDA modules, `fakeword.py`
 - Languages: `languages.py` holds the language table (code, LCID, script, English name), scripts with letter ranges (used both as regex classes and Word wildcards), and digit systems. L, Y, Z, AI and formats use it. Thai-only parts are the Thai word list (unknown words), Buddhist era, Thai official presets and Thai fonts/justification (only applied when the text has Thai). Keep the readme "Language support" table in sync when this changes.
 - Headings are collected with Find by outline level (`Find.ParagraphFormat.OutlineLevel`, levels 1-9, first match checked), then built-in heading styles, then a time-limited GoTo. Each match is a run of headings; positions and text are split from the match text (`findAll(live=True)` reuses one Range object). Never scan `doc.Styles` or go heading by heading: both froze Word in long documents.
 - Background collection: an `ElementType` with `background = True` implements `collectData` (plain data, runs in a worker thread with its own COM connection via `wordCom.runInBackground`, MTA) and `itemsFromData` (main thread, returns `LazyItem`s that make Word ranges only when used). `getItems` raises `ItemsPending`; the command waits in `_pending` and runs from `_backgroundDone`. `_generation` drops stale results. `prefetch = True` starts at mode entry (headings). Never return Word objects from `collectData`, never call `gc.collect()` in the worker. Headings, spelling, grammar and Z are background types.
-- Current version: 1.1.1 (1.0.0 first public release; 1.0.1 fast headings; 1.0.2 long documents no longer freeze NVDA; 1.1.0 any-language support after the Store reviewer asked to state Thai-only features and widen them; 1.1.1 headings by outline level and background collection, after the owner still saw freezes on the first move). Add-on Store stable channel. Everything is unit tested with the fake Word only; testing with real Word/NVDA (test matrix above) is the top open task.
+- Current version: 1.1.2 (1.1.2 NVDA 2026.2/2026.3 alignment; 1.0.0 first public release; 1.0.1 fast headings; 1.0.2 long documents no longer freeze NVDA; 1.1.0 any-language support after the Store reviewer asked to state Thai-only features and widen them; 1.1.1 headings by outline level and background collection, after the owner still saw freezes on the first move). Add-on Store stable channel. Everything is unit tested with the fake Word only; testing with real Word/NVDA (test matrix above) is the top open task.
 - Ideas the owner has agreed are worth doing: ask the Royal Institute for permission to use their data; an organization misspelling list hosted on GitHub (supported via the `misspellingListUrl` setting); word-frequency ranking of suggestions (TNC frequency list, CC0); AI filtering of names in unknown words; checking while typing; a preset editor.

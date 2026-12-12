@@ -304,6 +304,12 @@ The NVDA+Shift+F8 command can be changed in Input Gestures, category Word Docume
 * In recent Microsoft 365 builds, some grammar suggestions are only shown by the Editor pane and are not reported to add-ons.
 * Documents opened in Protected View must have editing enabled first.
 
+## Compatibility
+
+* NVDA 2026.1 or later, 64-bit; last tested with NVDA 2026.3. Microsoft 365, Office 2021 and Office 2019, 32-bit and 64-bit, with NVDA reading Word through UI Automation or not: the add-on talks to Word's own object model.
+* Works in NVDA's speech on-demand mode, with braille (every message is also shown in braille), and with NVDA+X to repeat the last message.
+* Dialogs are shown the way NVDA expects, so NVDA knows when one is open. The AI setup command is not available on secure screens.
+
 ## Translating the add-on
 
 The interface and this documentation can be translated into any language.

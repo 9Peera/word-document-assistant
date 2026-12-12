@@ -12,7 +12,7 @@ import wx
 from gui import guiHelper, nvdaControls
 from gui.settingsDialogs import SettingsPanel
 
-from . import ai, languages
+from . import ai, languages, nvdaCompat
 from .elements import CONFIG_SECTION
 
 addonHandler.initTranslation()
@@ -284,7 +284,7 @@ class WordDocAssistantPanel(SettingsPanel):
 
 		dialog = keySetup.KeySetupDialog(self)
 		try:
-			if dialog.ShowModal() == wx.ID_OK:
+			if nvdaCompat.showModal(dialog) == wx.ID_OK:
 				conf = config.conf[CONFIG_SECTION]
 				self.aiEnabled.SetValue(conf["aiEnabled"])
 				self.aiProvider.SetSelection(self._providerIds.index(conf["aiProvider"]))

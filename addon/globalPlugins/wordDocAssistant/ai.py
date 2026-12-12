@@ -18,10 +18,11 @@ from typing import Any
 
 import addonHandler
 import config
+import globalVars
 import wx
 from logHandler import log
 
-from . import keyStore, languages
+from . import keyStore, languages, nvdaCompat
 from .elements import CONFIG_SECTION
 
 addonHandler.initTranslation()
@@ -190,7 +191,9 @@ def saveKey(provider: str, key: str) -> None:
 
 
 def protectStoredKeys() -> None:
-	"""Encrypt keys saved by earlier versions in plain text."""
+	"""Encrypt keys saved by earlier versions in plain text. Never on secure screens."""
+	if globalVars.appArgs.secure:
+		return
 	try:
 		conf = config.conf[CONFIG_SECTION]
 		for name in ("aiApiKey", *(_keySetting(p) for p in PROVIDERS)):
@@ -237,7 +240,8 @@ def _post(url: str, body: dict | None, headers: dict[str, str]) -> dict:
 			detail = error.read().decode("utf-8", "replace")[:1500]
 		except Exception:  # noqa: BLE001
 			pass
-		log.debugWarning(f"AI service returned {error.code}: {detail}")
+		# The answer can repeat the request, key included: NVDA 2026.2 and later mask it.
+		nvdaCompat.logSensitive(f"AI service returned {error.code}: {detail}")
 		if "ACCESS_TOKEN_TYPE_UNSUPPORTED" in detail.upper():
 			raise AIKeyError(
 				# Translators: Reported when Google does not accept the new kind of key for this account.
@@ -267,7 +271,7 @@ def _post(url: str, body: dict | None, headers: dict[str, str]) -> dict:
 		# Translators: Reported when the AI service returns an error; {code} is the HTTP status.
 		raise AIError(_("The AI service returned error {code}").format(code=error.code)) from error
 	except (urllib.error.URLError, TimeoutError, OSError) as error:
-		log.debugWarning("Cannot reach the AI service", exc_info=True)
+		nvdaCompat.logSensitive("Cannot reach the AI service", exc_info=True)
 		# Translators: Reported when the AI service cannot be reached.
 		raise AIError(
 			_("Cannot reach the AI service. Check the internet connection and the address"),
@@ -294,7 +298,7 @@ def _complete(system: str, user: str, image: tuple[bytes, str] | None = None) ->
 			return _withRetry(lambda: _generate(provider, baseUrl, apiKey, model, system, user, image))
 		return _autoComplete(provider, baseUrl, apiKey, system, user, image)
 	except (KeyError, IndexError, TypeError) as error:
-		log.debugWarning("Unexpected AI answer", exc_info=True)
+		nvdaCompat.logSensitive("Unexpected AI answer", exc_info=True)
 		raise AIError(_("The AI service sent an answer that could not be read")) from error
 
 
@@ -587,7 +591,7 @@ def _autoComplete(
 				lambda m=candidate: _generate(provider, baseUrl, apiKey, m, system, user, image),
 			)
 		except (AIBusy, AIModelNotFound) as error:
-			log.debugWarning(f"AI model {candidate} failed: {error}")
+			nvdaCompat.logSensitive(f"AI model {candidate} failed: {error}")
 			lastError = error
 			continue
 		if _autoModel.get(key) != candidate:
@@ -949,7 +953,7 @@ def runInBackground(
 		except AIError as error:
 			wx.CallAfter(onError, str(error), isinstance(error, AIKeyError))
 		except Exception:
-			log.error("AI request failed", exc_info=True)
+			nvdaCompat.logSensitive("AI request failed", exc_info=True, level="error")
 			# Translators: Reported when the AI request fails for an unknown reason.
 			wx.CallAfter(onError, _("The AI request failed"), False)
 		else:

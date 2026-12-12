@@ -177,6 +177,10 @@ def test_keys_are_stored_through_the_key_store(config, monkeypatch):
 	assert ai.currentKey() == "AQ.secret" and ai.storedKey("gemini") == "AQ.secret"
 	config["aiKeyAnthropic"] = "sk-ant-plain"
 	ai.protectStoredKeys()
+	# Nothing is written on secure screens.
+	assert config["aiKeyAnthropic"] == "sk-ant-plain"
+	monkeypatch.setattr(ai.globalVars.appArgs, "secure", False)
+	ai.protectStoredKeys()
 	assert config["aiKeyAnthropic"].startswith("dpapi:")
 	assert ai._conf()["aiKeyAnthropic"] == "sk-ant-plain"
 

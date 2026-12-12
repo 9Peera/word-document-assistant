@@ -38,10 +38,10 @@ Main features:
 - AI services: Google Gemini (free tier), Anthropic Claude and OpenAI (paid), OpenAI compatible services, or Ollama on this computer for confidential documents. Guided API key setup (NVDA+Control+Shift+F8) with automatic model choice.
 - Every change is one Word undo step. Long documents are searched within a time limit so NVDA never freezes. API keys are encrypted for the Windows user. Keys work with any keyboard layout. English and Thai interface; translations are welcome."""),
 	# version
-	addon_version="1.1.1",
+	addon_version="1.1.2",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
-	addon_changelog=_("""Much faster headings and no more freezing on the first move in long documents. Headings are read in runs with Word's search by outline level, so even documents with hundreds of headings are ready in moments. Headings, spelling and grammar errors and the word list check are collected in the background: NVDA keeps speaking, and the key you pressed runs as soon as the list is ready. Headings start collecting when navigation mode starts. Speaking and listing items no longer asks Word for each one."""),
+	addon_changelog=_("""Keeps to NVDA's current way of working, checked against the changes in NVDA 2026.2 and 2026.3. All commands speak in NVDA's on-demand speech mode. Dialogs open the way NVDA expects, so NVDA knows a dialog is open and warns about blocked actions. The AI setup command is blocked on secure screens and while an NVDA dialog is open. AI error messages in the NVDA log have API keys masked on NVDA 2026.2 and later. API key encryption no longer changes shared Windows library settings used by NVDA and other add-ons, and keys are never rewritten on secure screens."""),
 	# Author(s)
 	addon_author="Peera Pilarit <9peera@gmail.com>",
 	# URL for the add-on documentation support
@@ -53,7 +53,7 @@ Main features:
 	# Minimum NVDA version supported (e.g. "2019.3.0", minor version is optional)
 	addon_minimumNVDAVersion="2026.1",
 	# Last NVDA version supported/tested (e.g. "2024.4.0", ideally more recent than minimum version)
-	addon_lastTestedNVDAVersion="2026.1.1",
+	addon_lastTestedNVDAVersion="2026.3",
 	# Add-on update channel (default is None, denoting stable releases,
 	# and for development releases, use "dev".)
 	# Do not change unless you know what you are doing!

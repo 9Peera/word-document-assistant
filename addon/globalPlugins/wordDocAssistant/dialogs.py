@@ -247,22 +247,20 @@ def runModal(
 	dialogFactory: Callable[[wx.Window], wx.Dialog],
 	read: Callable[[Any], Any] = lambda dialog: None,
 ) -> tuple[int, Any]:
-	"""Show a dialog modally between NVDA's prePopup and postPopup.
+	"""Show a dialog modally the way NVDA expects (see nvdaCompat.showModal).
 
 	read is called with the dialog after it closes and before it is destroyed.
 	"""
 	import gui
 
-	gui.mainFrame.prePopup()
+	from . import nvdaCompat
+
+	dialog = dialogFactory(gui.mainFrame)
 	try:
-		dialog = dialogFactory(gui.mainFrame)
-		try:
-			result = dialog.ShowModal()
-			return result, read(dialog)
-		finally:
-			dialog.Destroy()
+		result = nvdaCompat.showModal(dialog)
+		return result, read(dialog)
 	finally:
-		gui.mainFrame.postPopup()
+		dialog.Destroy()
 
 
 class ChoiceDialog(wx.Dialog):

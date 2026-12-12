@@ -82,6 +82,23 @@ gui = _module("gui")
 gui.guiHelper = _module("gui.guiHelper")
 gui.nvdaControls = _module("gui.nvdaControls")
 gui.settingsDialogs = _module("gui.settingsDialogs", SettingsPanel=object)
+#: Contexts passed to blockAction.when, recorded so tests can check which scripts are blocked where.
+blockedScripts: dict[str, tuple] = {}
+
+
+def _blockWhen(*contexts):
+	def decorate(func):
+		blockedScripts[func.__name__] = contexts
+		return func
+
+	return decorate
+
+
+gui.blockAction = _module(
+	"gui.blockAction",
+	when=_blockWhen,
+	Context=types.SimpleNamespace(SECURE_MODE="secureMode", MODAL_DIALOG_OPEN="modalDialogOpen"),
+)
 _module("windowUtils")
 
 
@@ -96,7 +113,15 @@ class KeyboardInputGesture:
 _module("keyboardHandler", KeyboardInputGesture=KeyboardInputGesture)
 _noop = lambda *a, **k: None  # noqa: E731
 _module("logHandler", log=types.SimpleNamespace(debugWarning=_noop, debug=_noop, info=_noop, error=_noop))
-_module("scriptHandler", script=lambda **kw: lambda func: func)
+def _script(**kwargs):
+	def decorate(func):
+		func.scriptKwargs = kwargs
+		return func
+
+	return decorate
+
+
+_module("scriptHandler", script=_script)
 
 
 class COMError(Exception):

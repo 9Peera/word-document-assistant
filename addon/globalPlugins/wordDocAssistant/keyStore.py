@@ -37,8 +37,10 @@ def _crypt(data: bytes, protect: bool) -> bytes | None:
 	try:
 		from ctypes import wintypes
 
-		crypt32 = ctypes.windll.crypt32
-		kernel32 = ctypes.windll.kernel32
+		# Private library handles: setting argtypes on the shared, cached library functions would change
+		# them for NVDA and every other add-on too.
+		crypt32 = ctypes.WinDLL("crypt32")
+		kernel32 = ctypes.WinDLL("kernel32")
 		function = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
 		function.argtypes = [
 			ctypes.POINTER(_Blob),
